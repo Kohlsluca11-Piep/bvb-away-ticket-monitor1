@@ -87,6 +87,7 @@ module.exports = async function handler(req, res) {
 
   try {
     const results = await Promise.all(SOURCES.map(async (source) => {
+      try {
       const response = await fetch(source.url, {
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; BVB-Away-Ticket-Monitor/1.0)",
@@ -118,8 +119,16 @@ module.exports = async function handler(req, res) {
 
       await redis(["SET", key, hash]);
       return { source: source.name, checked: true, changed, availabilitySignal: hasPositiveSignal };
+      } catch (sourceError) {
+        console.error(`BVB monitor source failed (${source.name}):`, sourceError.message);
+        return { source: source.name, checked: false, error: sourceError.message };
+      }
     }));
 
+    const successful = results.some(result => result.checked);
+    if (!successful) {
+      return res.status(503).json({ ok: false, checkedAt: new Date().toISOString(), results });
+    }
     return res.status(200).json({ ok: true, checkedAt: new Date().toISOString(), results });
   } catch (error) {
     console.error("BVB monitor check failed:", error.message);
