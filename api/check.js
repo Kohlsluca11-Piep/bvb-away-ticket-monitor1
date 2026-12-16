@@ -36,16 +36,17 @@ function htmlToText(html) {
 }
 
 async function redis(command) {
-  const base = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!base || !token) throw new Error("Missing Upstash Redis environment variables");
+  const base = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  if (!base || !token) throw new Error("Missing Redis credentials. Connect Upstash Redis to this Vercel project.");
   const response = await fetch(base, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify(command)
+    body: JSON.stringify(command),
+    signal: AbortSignal.timeout(5000)
   });
   if (!response.ok) throw new Error(`Redis request failed: HTTP ${response.status}`);
   const data = await response.json();
@@ -56,7 +57,7 @@ async function redis(command) {
 async function telegram(message) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
-  if (!token || !chatId) throw new Error("Missing Telegram environment variables");
+  if (!token || !chatId) throw new Error("Missing Telegram credentials. Add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in Vercel.");
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -64,7 +65,8 @@ async function telegram(message) {
       chat_id: chatId,
       text: message,
       disable_web_page_preview: false
-    })
+    }),
+    signal: AbortSignal.timeout(5000)
   });
   if (!response.ok) throw new Error(`Telegram request failed: HTTP ${response.status}`);
   const data = await response.json();
@@ -84,14 +86,13 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const results = [];
-    for (const source of SOURCES) {
+    const results = await Promise.all(SOURCES.map(async (source) => {
       const response = await fetch(source.url, {
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; BVB-Away-Ticket-Monitor/1.0)",
           "Accept": "text/html,application/xhtml+xml"
         },
-        signal: AbortSignal.timeout(15000)
+        signal: AbortSignal.timeout(7000)
       });
       if (!response.ok) throw new Error(`${source.name}: HTTP ${response.status}`);
       const html = await response.text();
@@ -100,24 +101,24 @@ module.exports = async function handler(req, res) {
       const key = `bvb-monitor:v1:${source.name.replace(/[^a-z0-9]/gi, "_")}`;
       const previous = await redis(["GET", key]);
       const hasPositiveSignal = POSITIVE_SIGNALS.some(signal => text.toLowerCase().includes(signal));
-      const changed = previous && previous !== hash;
+      const changed = Boolean(previous && previous !== hash);
 
       // First successful check establishes a baseline. Later alerts require a content
-      // change and an availability/presale signal, reducing noise from routine page edits.
+      // change and an availability/presale phrase. The alert is deliberately labelled
+      // as a possible availability signal; the live shop remains authoritative.
       if (changed && hasPositiveSignal) {
-        const message = [
+        await telegram([
           "🟡 Mögliche neue BVB-Auswärtsticket-Verfügbarkeit",
           source.name,
-          "Bitte Verfügbarkeit im offiziellen Shop prüfen:",
+          "Bitte den Status im offiziellen Shop prüfen:",
           source.url,
-          "Hinweis: Die Meldung ist ein Hinweis; der Kaufstatus muss im Shop bestätigt werden."
-        ].join("\n");
-        await telegram(message);
+          "Hinweis: Diese Meldung ist ein Hinweis, keine bestätigte Ticketzusage."
+        ].join("\n"));
       }
 
       await redis(["SET", key, hash]);
-      results.push({ source: source.name, checked: true, changed: Boolean(changed), availabilitySignal: hasPositiveSignal });
-    }
+      return { source: source.name, checked: true, changed, availabilitySignal: hasPositiveSignal };
+    }));
 
     return res.status(200).json({ ok: true, checkedAt: new Date().toISOString(), results });
   } catch (error) {
@@ -125,3 +126,5 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({ ok: false, error: error.message });
   }
 };
+
+module.exports.config = { maxDuration: 10 };
