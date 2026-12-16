@@ -12,8 +12,7 @@ BVB states that away-ticket presale timing depends on the host club and is annou
 - `TELEGRAM_BOT_TOKEN`
 - `TELEGRAM_CHAT_ID`
 - `CRON_SECRET`
-- `UPSTASH_REDIS_REST_URL`
-- `UPSTASH_REDIS_REST_TOKEN`
+- Redis credentials supplied by Upstash for Vercel (`KV_REST_API_URL` and `KV_REST_API_TOKEN`, or `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`)
 
 Never commit real secrets to GitHub.
 
@@ -22,7 +21,7 @@ Never commit real secrets to GitHub.
 - `GET /api/check` or `POST /api/check`: performs one check; requires `Authorization: Bearer <CRON_SECRET>` or `x-cron-secret: <CRON_SECRET>`
 
 ## Scheduling
-Use an external scheduler that supports a 2-minute interval. Configure it to call `https://YOUR-VERCEL-DOMAIN/api/check` with the header `Authorization: Bearer YOUR_CRON_SECRET`.
+Use an external scheduler that supports a 2-minute interval, such as cron-job.org. Configure it to call `https://YOUR-VERCEL-DOMAIN/api/check` every 2 minutes with the header `Authorization: Bearer YOUR_CRON_SECRET`.
 
 Vercel Hobby Cron does not support a 2-minute schedule.
 
