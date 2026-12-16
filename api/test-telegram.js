@@ -5,7 +5,7 @@ module.exports = async function handler(req, res) {
 
   const secret = process.env.CRON_SECRET;
   const auth = req.headers.authorization || "";
-  const supplied = req.headers["x-cron-secret"] || auth.replace(/^Bearer\\s+/i, "");
+  const supplied = req.headers["x-cron-secret"] || auth.replace(/^Bearer\s+/i, "");
   if (!secret || supplied !== secret) {
     return res.status(401).json({ ok: false, error: "Unauthorized" });
   }
